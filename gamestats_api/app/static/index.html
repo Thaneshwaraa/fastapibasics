@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GameStats</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { margin-bottom: .5rem; }
+  form, .toolbar { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+  input, select, button { padding: .45rem .6rem; font-size: 1rem; }
+  button { cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: .45rem; border-bottom: 1px solid #ddd; }
+  .err { color: #b00020; min-height: 1.2rem; }
+</style>
+</head>
+<body>
+<h1>🎮 GameStats <button id="logout" style="float:right;font-size:.9rem">Log out</button></h1>
+<div class="err" id="err"></div>
+
+<form id="form">
+  <input type="hidden" id="id">
+  <input id="title" placeholder="Title" required>
+  <input id="genre" placeholder="Genre" required>
+  <input id="platform" placeholder="Platform" required>
+  <select id="status">
+    <option>backlog</option><option>playing</option><option>completed</option><option>dropped</option>
+  </select>
+  <input id="rating" type="number" min="0" max="10" step="0.1" placeholder="Rating (0-10)" style="width:8rem">
+  <input id="hours" type="number" min="0" step="0.1" placeholder="Hours" style="width:6rem">
+  <input id="price" type="number" min="0" step="0.01" placeholder="Price" style="width:6rem">
+  <button type="submit" id="save">Add game</button>
+  <button type="button" id="cancel" hidden>Cancel</button>
+</form>
+
+<div class="toolbar">
+  <input id="q" placeholder="Search title…">
+  <input id="fGenre" placeholder="Genre" style="width:7rem">
+  <input id="fPlatform" placeholder="Platform" style="width:7rem">
+  <select id="fStatus">
+    <option value="">any status</option><option>backlog</option><option>playing</option><option>completed</option><option>dropped</option>
+  </select>
+  <button id="searchBtn">Apply</button>
+  <button id="resetBtn">Show all</button>
+</div>
+
+<table>
+  <thead><tr><th>Title</th><th>Genre</th><th>Platform</th><th>Status</th><th>Rating</th><th>Hours</th><th>Price</th><th></th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function refreshTokens() {
+  const rt = localStorage.getItem("refresh_token");
+  if (!rt) return false;
+  const res = await fetch("/auth/refresh", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: rt }),
+  });
+  if (!res.ok) return false;
+  const d = await res.json();
+  localStorage.setItem("access_token", d.access_token);
+  localStorage.setItem("refresh_token", d.refresh_token);
+  return true;
+}
+
+function toLogin() { localStorage.clear(); location.href = "/login"; }
+
+async function api(path, opts = {}, retry = true) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + localStorage.getItem("access_token"), ...opts.headers },
+  });
+  if (res.status === 401) {
+    if (retry && await refreshTokens()) return api(path, opts, false);
+    toLogin();
+    throw new Error("Session expired");
+  }
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { const d = await res.json(); msg = typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail); } catch {}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+$("logout").onclick = async () => {
+  await fetch("/auth/logout", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: localStorage.getItem("refresh_token") || "" }),
+  }).catch(() => {});
+  toLogin();
+};
+
+if (!localStorage.getItem("access_token")) toLogin();
+
+async function load(url = "/games/?limit=100") {
+  try {
+    $("err").textContent = "";
+    const games = await api(url);
+    $("rows").innerHTML = games.map(g => `
+      <tr>
+        <td><a href="/app/games/${g.id}">${esc(g.title)}</a></td><td>${esc(g.genre)}</td><td>${esc(g.platform)}</td>
+        <td>${esc(g.status)}</td><td>${g.rating ?? "-"}</td><td>${g.hours_played}</td><td>${g.price ?? "-"}</td>
+        <td><button onclick='edit(${JSON.stringify(g).replace(/'/g, "&#39;")})'>Edit</button>
+            <button onclick="del(${g.id})">Delete</button></td>
+      </tr>`).join("") || `<tr><td colspan="8">No games found.</td></tr>`;
+  } catch (e) { $("err").textContent = e.message; }
+}
+
+function edit(g) {
+  $("id").value = g.id; $("title").value = g.title; $("genre").value = g.genre;
+  $("platform").value = g.platform; $("status").value = g.status;
+  $("rating").value = g.rating ?? ""; $("hours").value = g.hours_played; $("price").value = g.price ?? "";
+  $("save").textContent = "Update game"; $("cancel").hidden = false;
+  window.scrollTo(0, 0);
+}
+
+function resetForm() {
+  $("form").reset(); $("id").value = "";
+  $("save").textContent = "Add game"; $("cancel").hidden = true;
+}
+
+async function del(id) {
+  if (!confirm("Delete this game?")) return;
+  try { await api(`/games/${id}`, { method: "DELETE" }); load(); }
+  catch (e) { $("err").textContent = e.message; }
+}
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const body = {
+    title: $("title").value, genre: $("genre").value, platform: $("platform").value,
+    status: $("status").value,
+    rating: $("rating").value === "" ? null : parseFloat($("rating").value),
+    hours_played: parseFloat($("hours").value || 0),
+    price: $("price").value === "" ? null : parseFloat($("price").value),
+  };
+  const id = $("id").value;
+  try {
+    await api(id ? `/games/${id}` : "/games/", { method: id ? "PUT" : "POST", body: JSON.stringify(body) });
+    resetForm(); load();
+  } catch (e) { $("err").textContent = e.message; }
+});
+
+$("cancel").onclick = resetForm;
+// The page URL drives what is shown:
+//   /app/games?title=gta
+//   /app/games?genre=RPG&platform=PS5&status=playing
+//   /app/games?skip=0&limit=2
+function apiUrlFromPage() {
+  const p = new URLSearchParams(location.search);
+  $("q").value = p.get("title") || "";
+  $("fGenre").value = p.get("genre") || "";
+  $("fPlatform").value = p.get("platform") || "";
+  $("fStatus").value = p.get("status") || "";
+  if (p.get("title")) return `/games/search?${new URLSearchParams({ title: p.get("title") })}`;
+  const f = new URLSearchParams();
+  for (const k of ["genre", "platform", "status"]) if (p.get(k)) f.set(k, p.get(k));
+  if ([...f].length) return `/games/filter?${f}`;
+  const pg = new URLSearchParams({ skip: p.get("skip") || 0, limit: p.get("limit") || 100 });
+  return `/games/?${pg}`;
+}
+
+function applyFilters() {
+  const p = new URLSearchParams();
+  const title = $("q").value.trim();
+  if (title) p.set("title", title);          // search wins over filters
+  else {
+    if ($("fGenre").value.trim()) p.set("genre", $("fGenre").value.trim());
+    if ($("fPlatform").value.trim()) p.set("platform", $("fPlatform").value.trim());
+    if ($("fStatus").value) p.set("status", $("fStatus").value);
+  }
+  history.pushState(null, "", p.toString() ? `/app/games?${p}` : "/app/games");
+  load(apiUrlFromPage());
+}
+
+$("searchBtn").onclick = applyFilters;
+$("resetBtn").onclick = () => { history.pushState(null, "", "/app/games"); load(apiUrlFromPage()); };
+window.addEventListener("popstate", () => load(apiUrlFromPage()));
+load(apiUrlFromPage());
+</script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GameStats – Sign in</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 360px; margin: 4rem auto; padding: 0 1rem; color: #222; }
+  form { display: flex; flex-direction: column; gap: .6rem; }
+  input, button { padding: .55rem .7rem; font-size: 1rem; }
+  button { cursor: pointer; }
+  .link { background: none; border: 0; color: #0b57d0; text-decoration: underline; padding: 0; margin-top: .5rem; }
+  .err { color: #b00020; min-height: 1.2rem; }
+</style>
+</head>
+<body>
+<h1>🎮 GameStats</h1>
+<h2 id="heading">Sign in</h2>
+<div class="err" id="err"></div>
+<form id="form">
+  <input id="username" placeholder="Username" minlength="3" maxlength="50" required autocomplete="username">
+  <input id="password" type="password" placeholder="Password (min 8 chars)" minlength="8" maxlength="72" required autocomplete="current-password">
+  <button type="submit" id="submit">Sign in</button>
+</form>
+<button class="link" id="toggle" type="button">No account? Register</button>
+
+<script>
+let mode = "login";
+const $ = id => document.getElementById(id);
+
+function render() {
+  const reg = mode === "register";
+  $("heading").textContent = reg ? "Create account" : "Sign in";
+  $("submit").textContent = reg ? "Register" : "Sign in";
+  $("toggle").textContent = reg ? "Have an account? Sign in" : "No account? Register";
+  $("err").textContent = "";
+}
+$("toggle").onclick = () => { mode = mode === "login" ? "register" : "login"; render(); };
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  try {
+    const res = await fetch(`/auth/${mode}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("username").value, password: $("password").value }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      $("err").textContent = typeof d.detail === "string" ? d.detail
+        : Array.isArray(d.detail) ? d.detail.map(x => x.msg).join("; ") : res.statusText;
+      return;
+    }
+    localStorage.setItem("access_token", d.access_token);
+    localStorage.setItem("refresh_token", d.refresh_token);
+    location.href = "/app";
+  } catch (err) { $("err").textContent = err.message; }
+});
+</script>
+</body>
+</html>

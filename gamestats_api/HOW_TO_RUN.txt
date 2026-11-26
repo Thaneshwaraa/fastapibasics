@@ -1,0 +1,84 @@
+GAMESTATS - HOW TO RUN THE APPLICATION
+======================================
+
+REQUIREMENTS
+------------
+- Python 3.12
+- PostgreSQL running (it starts automatically when the machine boots)
+- A database "gamestats" with user "gamestats" (already created)
+
+FIRST-TIME SETUP (only once)
+----------------------------
+1. Open a terminal and go to the project folder:
+
+       cd ~/Desktop/ver4/gamestats_api
+
+2. Activate the virtual environment:
+
+       source venv/bin/activate
+
+3. Install the packages (only needed on a new machine or venv):
+
+       pip install -r requirements.txt
+
+4. Check the .env file has these lines:
+
+       DATABASE_URL=postgresql+psycopg2://gamestats:123456@localhost:5432/gamestats
+       JWT_SECRET_KEY=<long random string>
+       CORS_ORIGINS=http://localhost:5173
+
+START THE APP (every time)
+--------------------------
+1. Go to the project folder and activate the venv:
+
+       cd ~/Desktop/ver4/gamestats_api
+       source venv/bin/activate
+
+2. Update the database tables (safe to run every time):
+
+       alembic upgrade head
+
+   NOTE: this needs the "alembic" folder inside gamestats_api.
+
+3. Start the server:
+
+       uvicorn app.main:app --reload
+
+4. Open the front-end in the browser:
+
+       http://localhost:8000/login    (sign in / register)
+       http://localhost:8000/app      (games page, after login)
+       http://localhost:8000/docs     (API docs)
+
+HOW TO USE
+----------
+- First time: click "No account? Register".
+  Username: at least 3 characters. Password: at least 8 characters.
+- After login you land on the games page.
+  You can add, edit, delete and search games, and set a price.
+- Use "Log out" (top right) to sign out.
+
+STOP THE APP
+------------
+- Press Ctrl+C in the terminal where the server is running.
+
+TROUBLESHOOTING
+---------------
+- "Address already in use":
+  Another server is already running on port 8000. Stop it with:
+
+      pkill -f "uvicorn app.main"
+
+  then start again.
+
+- "password authentication failed":
+  The DATABASE_URL in .env has the wrong password for the "gamestats" user.
+
+- "relation ... does not exist" / "column ... does not exist":
+  The database is not up to date. Run: alembic upgrade head
+
+- "command not found: alembic" or "uvicorn":
+  The venv is not active. Run: source venv/bin/activate
+
+- Do not open index.html by double-clicking it.
+  It only works when served by the app at http://localhost:8000

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GameStats – Game</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  dl { display: grid; grid-template-columns: 8rem 1fr; gap: .5rem 1rem; }
+  dt { font-weight: 600; }
+  dd { margin: 0; }
+  .err { color: #b00020; min-height: 1.2rem; }
+  a { color: #0b57d0; }
+</style>
+</head>
+<body>
+<p><a href="/app/games">&larr; All games</a></p>
+<h1 id="title">Loading…</h1>
+<div class="err" id="err"></div>
+<dl id="details"></dl>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function refreshTokens() {
+  const rt = localStorage.getItem("refresh_token");
+  if (!rt) return false;
+  const res = await fetch("/auth/refresh", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: rt }),
+  });
+  if (!res.ok) return false;
+  const d = await res.json();
+  localStorage.setItem("access_token", d.access_token);
+  localStorage.setItem("refresh_token", d.refresh_token);
+  return true;
+}
+
+function toLogin() { localStorage.clear(); location.href = "/login"; }
+
+async function getGame(id, retry = true) {
+  const res = await fetch(`/games/${id}`, {
+    headers: { Authorization: "Bearer " + localStorage.getItem("access_token") },
+  });
+  if (res.status === 401) {
+    if (retry && await refreshTokens()) return getGame(id, false);
+    toLogin();
+    return null;
+  }
+  if (res.status === 404) throw new Error("Game not found");
+  if (!res.ok) throw new Error(res.statusText);
+  return res.json();
+}
+
+(async () => {
+  if (!localStorage.getItem("access_token")) return toLogin();
+  const id = location.pathname.split("/").pop();
+  try {
+    const g = await getGame(id);
+    if (!g) return;
+    $("title").textContent = g.title;
+    const rows = [
+      ["Genre", g.genre], ["Platform", g.platform], ["Status", g.status],
+      ["Rating", g.rating ?? "-"], ["Hours played", g.hours_played], ["Price", g.price ?? "-"],
+    ];
+    $("details").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  } catch (e) {
+    $("title").textContent = "Game";
+    $("err").textContent = e.message;
+  }
+})();
+</script>
+</body>
+</html>
